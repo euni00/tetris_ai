@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TETRIS</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --panel: #0f0f1a;
+    --border: #1a1a2e;
+    --accent: #00f5ff;
+    --accent2: #ff006e;
+    --accent3: #8338ec;
+    --text: #e0e0ff;
+    --dim: #4a4a6a;
+    --glow: 0 0 10px rgba(0, 245, 255, 0.5);
+    --glow-strong: 0 0 20px rgba(0, 245, 255, 0.8), 0 0 40px rgba(0, 245, 255, 0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* 배경 격자 효과 - 사이버펑크 분위기 연출 */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0, 245, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 245, 255, 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* 사이드 스캔라인 효과 */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.1) 2px,
+      rgba(0,0,0,0.1) 4px
+    );
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ─── 사이드 패널 (왼쪽) ─── */
+  .side-panel {
+    width: 140px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .panel-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 12px;
+    position: relative;
+  }
+
+  /* 모서리 장식 - 사이버 UI 감성 */
+  .panel-box::before,
+  .panel-box::after {
+    content: '';
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-color: var(--accent);
+    border-style: solid;
+  }
+  .panel-box::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+  .panel-box::after  { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+  .panel-label {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    opacity: 0.8;
+  }
+
+  .panel-value {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  /* ─── 메인 게임 보드 ─── */
+  .game-container {
+    position: relative;
+  }
+
+  .game-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 28px;
+    font-weight: 900;
+    letter-spacing: 12px;
+    text-align: center;
+    margin-bottom: 12px;
+    color: var(--accent);
+    text-shadow: var(--glow-strong);
+    animation: flicker 4s infinite;
+  }
+
+  @keyframes flicker {
+    0%, 95%, 100% { opacity: 1; }
+    96% { opacity: 0.8; }
+    97% { opacity: 1; }
+    98% { opacity: 0.7; }
+    99% { opacity: 1; }
+  }
+
+  /* 게임 보드: 10열 × 20행 CSS Grid */
+  /* 판단: CSS Grid는 격자 좌표계를 DOM과 1:1 매핑하여 디버깅/스타일링이 직관적 */
+  #board {
+    display: grid;
+    grid-template-columns: repeat(10, 30px);
+    grid-template-rows: repeat(20, 30px);
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    position: relative;
+    box-shadow:
+      0 0 30px rgba(0, 245, 255, 0.1),
+      inset 0 0 60px rgba(0, 0, 0, 0.5);
+  }
+
+  /* 테트리스 셀 기본 스타일 */
+  .cell {
+    width: 30px;
+    height: 30px;
+    background: #0c0c18;
+    transition: background 0.05s;
+    position: relative;
+  }
+
+  /* 채워진 셀의 내부 하이라이트 (입체감 표현) */
+  /* 판단: 단순 색상만으론 밋밋함. 내부 border로 벽돌 느낌을 줌 */
+  .cell.filled::after {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    border-top: 1px solid rgba(255,255,255,0.3);
+    border-left: 1px solid rgba(255,255,255,0.15);
+    border-bottom: 1px solid rgba(0,0,0,0.4);
+    border-right: 1px solid rgba(0,0,0,0.3);
+  }
+
+  /* 고스트(낙하 미리보기) 셀 */
+  .cell.ghost {
+    opacity: 0.2;
+    border: 1px solid currentColor;
+  }
+
+  /* 라인 클리어 애니메이션 */
+  .cell.clearing {
+    animation: clearFlash 0.3s ease-out forwards;
+  }
+  @keyframes clearFlash {
+    0%   { background: #ffffff; }
+    50%  { background: var(--accent); box-shadow: 0 0 20px var(--accent); }
+    100% { background: transparent; opacity: 0; }
+  }
+
+  /* ─── 7가지 테트로미노 색상 ─── */
+  /* 판단: 각 피스마다 글로우 색상 다르게 → 시각적 구분력 극대화 */
+  .c-I { background: #00f5ff; box-shadow: inset 0 0 8px rgba(0,245,255,0.3); }
+  .c-O { background: #ffe600; box-shadow: inset 0 0 8px rgba(255,230,0,0.3); }
+  .c-T { background: #8338ec; box-shadow: inset 0 0 8px rgba(131,56,236,0.3); }
+  .c-S { background: #06d6a0; box-shadow: inset 0 0 8px rgba(6,214,160,0.3); }
+  .c-Z { background: #ff006e; box-shadow: inset 0 0 8px rgba(255,0,110,0.3); }
+  .c-J { background: #3a86ff; box-shadow: inset 0 0 8px rgba(58,134,255,0.3); }
+  .c-L { background: #fb5607; box-shadow: inset 0 0 8px rgba(251,86,7,0.3); }
+
+  /* ─── 오른쪽 패널 (NEXT + 조작법) ─── */
+  .right-panel {
+    width: 140px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Next 피스 미리보기: 4×4 그리드 */
+  #next-board {
+    display: grid;
+    grid-template-columns: repeat(4, 24px);
+    grid-template-rows: repeat(4, 24px);
+    gap: 1px;
+    background: var(--border);
+    margin-top: 8px;
+  }
+
+  .next-cell {
+    width: 24px;
+    height: 24px;
+    background: #0c0c18;
+  }
+
+  /* 조작법 안내 */
+  .controls-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 12px;
+    position: relative;
+  }
+  .controls-box::before,
+  .controls-box::after {
+    content: '';
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-color: var(--accent2);
+    border-style: solid;
+  }
+  .controls-box::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+  .controls-box::after  { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+  .controls-box .panel-label { color: var(--accent2); }
+
+  .key-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  .key {
+    background: var(--border);
+    border: 1px solid var(--dim);
+    padding: 2px 6px;
+    font-size: 10px;
+    color: var(--text);
+    min-width: 24px;
+    text-align: center;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* ─── 오버레이 (시작/게임오버/일시정지) ─── */
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10, 10, 15, 0.92);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    gap: 16px;
+  }
+
+  #overlay.hidden { display: none; }
+
+  .overlay-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    letter-spacing: 4px;
+    text-align: center;
+  }
+
+  .overlay-sub {
+    font-size: 11px;
+    color: var(--dim);
+    letter-spacing: 2px;
+    text-align: center;
+  }
+
+  .btn {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Orbitron', sans-serif;
+    font-size: 11px;
+    letter-spacing: 3px;
+    padding: 10px 24px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    position: relative;
+  }
+
+  .btn:hover {
+    background: var(--accent);
+    color: var(--bg);
+    box-shadow: var(--glow-strong);
+  }
+
+  /* 레벨 진행 바 */
+  .level-bar-wrap {
+    margin-top: 4px;
+    height: 4px;
+    background: var(--border);
+    width: 100%;
+  }
+  .level-bar {
+    height: 100%;
+    background: var(--accent3);
+    transition: width 0.3s;
+    box-shadow: 0 0 6px var(--accent3);
+  }
+
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+
+  <!-- 왼쪽 패널: 점수, 레벨, 라인 -->
+  <div class="side-panel">
+    <div class="panel-box">
+      <div class="panel-label">SCORE</div>
+      <div class="panel-value" id="score">0</div>
+    </div>
+    <div class="panel-box">
+      <div class="panel-label">LEVEL</div>
+      <div class="panel-value" id="level">1</div>
+      <div class="level-bar-wrap">
+        <div class="level-bar" id="level-bar" style="width:0%"></div>
+      </div>
+    </div>
+    <div class="panel-box">
+      <div class="panel-label">LINES</div>
+      <div class="panel-value" id="lines">0</div>
+    </div>
+    <div class="panel-box">
+      <div class="panel-label">HI-SCORE</div>
+      <div class="panel-value" id="hi-score" style="font-size:16px">0</div>
+    </div>
+  </div>
+
+  <!-- 메인 게임 영역 -->
+  <div class="game-container">
+    <div class="game-title">TETRIS</div>
+    <div id="board"></div>
+  </div>
+
+  <!-- 오른쪽 패널: NEXT + 조작법 -->
+  <div class="right-panel">
+    <div class="panel-box">
+      <div class="panel-label">NEXT</div>
+      <div id="next-board"></div>
+    </div>
+    <div class="controls-box">
+      <div class="panel-label">CONTROLS</div>
+      <div class="key-row"><span class="key">←→</span><span>이동</span></div>
+      <div class="key-row"><span class="key">↑</span><span>회전</span></div>
+      <div class="key-row"><span class="key">↓</span><span>소프트</span></div>
+      <div class="key-row"><span class="key">SPC</span><span>하드드롭</span></div>
+      <div class="key-row"><span class="key">P</span><span>일시정지</span></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- 게임 오버레이 -->
+<div id="overlay">
+  <div class="overlay-title" id="overlay-title">TETRIS</div>
+  <div class="overlay-sub" id="overlay-sub">준비됐으면 시작하세요</div>
+  <button class="btn" id="overlay-btn" onclick="startGame()">START</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+// 【설계 판단】 테트로미노 정의
+// 각 피스를 2D 배열(행렬)로 정의.
+// 회전은 수학적 행렬 전치+반전으로 처리 → 하드코딩 불필요
+// ═══════════════════════════════════════════════════
+const TETROMINOES = {
+  I: { shape: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], color: 'I' },
+  O: { shape: [[1,1],[1,1]], color: 'O' },
+  T: { shape: [[0,1,0],[1,1,1],[0,0,0]], color: 'T' },
+  S: { shape: [[0,1,1],[1,1,0],[0,0,0]], color: 'S' },
+  Z: { shape: [[1,1,0],[0,1,1],[0,0,0]], color: 'Z' },
+  J: { shape: [[1,0,0],[1,1,1],[0,0,0]], color: 'J' },
+  L: { shape: [[0,0,1],[1,1,1],[0,0,0]], color: 'L' },
+};
+const PIECE_KEYS = Object.keys(TETROMINOES);
+
+// ═══════════════════════════════════════════════════
+// 【설계 판단】 점수 체계
+// NES 테트리스 공식 채택 - 레벨 × 기본점수
+// 동시 라인 클리어 보너스(테트리스=800)로 전략적 플레이 유도
+// ═══════════════════════════════════════════════════
+const SCORE_TABLE = { 1: 100, 2: 300, 3: 500, 4: 800 };
+
+// ═══════════════════════════════════════════════════
+// 【설계 판단】 레벨별 낙하 속도
+// 레벨이 오를수록 기하급수적으로 빨라지는 곡선 채택
+// 선형이면 초반이 너무 느리고 후반 변화가 적어 재미없음
+// ═══════════════════════════════════════════════════
+const LEVEL_SPEED = (level) => Math.max(100, 800 - (level - 1) * 70);
+
+// ─── 게임 상태 변수 ───
+const COLS = 10, ROWS = 20;
+let board, currentPiece, nextPiece, score, level, lines, hiScore;
+let gameRunning, paused, dropTimer, lastTime, animId;
+
+// ─── DOM 요소 캐시 ───
+// 판단: 매 프레임 querySelector 호출은 비용이 크므로 한번만 조회 후 캐시
+const boardEl    = document.getElementById('board');
+const nextEl     = document.getElementById('next-board');
+const scoreEl    = document.getElementById('score');
+const levelEl    = document.getElementById('level');
+const linesEl    = document.getElementById('lines');
+const hiScoreEl  = document.getElementById('hi-score');
+const levelBarEl = document.getElementById('level-bar');
+const overlay    = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlay-title');
+const overlaySub   = document.getElementById('overlay-sub');
+const overlayBtn   = document.getElementById('overlay-btn');
+
+// ─── 보드 초기화 ───
+// 판단: DOM 셀을 미리 생성해두고 클래스만 교체
+// → 매 프레임 innerHTML 재생성보다 훨씬 빠름 (리플로우 최소화)
+function initBoard() {
+  boardEl.innerHTML = '';
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement('div');
+      cell.classList.add('cell');
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      boardEl.appendChild(cell);
+    }
+  }
+}
+
+function initNextBoard() {
+  nextEl.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const cell = document.createElement('div');
+    cell.classList.add('next-cell');
+    nextEl.appendChild(cell);
+  }
+}
+
+// 특정 셀 DOM 참조 (row, col)
+function getCell(r, c) {
+  return boardEl.querySelector(`[data-r="${r}"][data-c="${c}"]`);
+}
+
+// ─── 행렬 회전 ───
+// 판단: 시계방향 90° 회전 = 전치 후 각 행 반전
+// 수학적으로 정확하며 4회 회전하면 원래 상태로 돌아옴
+function rotate(matrix) {
+  const n = matrix.length;
+  return matrix[0].map((_, c) => matrix.map((_, r) => matrix[n - 1 - r][c]));
+}
+
+// ─── 피스 생성 ───
+function createPiece(key) {
+  const t = TETROMINOES[key];
+  return {
+    shape: t.shape.map(r => [...r]),  // 깊은 복사 (원본 변형 방지)
+    color: t.color,
+    x: Math.floor(COLS / 2) - Math.floor(t.shape[0].length / 2),
+    y: 0
+  };
+}
+
+function randomPiece() {
+  return createPiece(PIECE_KEYS[Math.floor(Math.random() * PIECE_KEYS.length)]);
+}
+
+// ─── 충돌 감지 ───
+// 판단: 별도 함수로 분리하여 이동/회전/낙하 모두에서 재사용
+// DRY 원칙 + 버그 발생 지점 일원화
+function isValid(shape, ox, oy) {
+  for (let r = 0; r < shape.length; r++) {
+    for (let c = 0; c < shape[r].length; c++) {
+      if (!shape[r][c]) continue;
+      const nr = oy + r, nc = ox + c;
+      if (nc < 0 || nc >= COLS || nr >= ROWS) return false;
+      if (nr >= 0 && board[nr][nc]) return false;
+    }
+  }
+  return true;
+}
+
+// ─── 고스트 피스 위치 계산 ───
+// 판단: 고스트는 하드드롭 미리보기 → 플레이어 판단을 도움
+// 현재 위치에서 아래로 최대한 밀어 유효한 마지막 y 반환
+function getGhostY() {
+  let ghostY = currentPiece.y;
+  while (isValid(currentPiece.shape, currentPiece.x, ghostY + 1)) ghostY++;
+  return ghostY;
+}
+
+// ─── 렌더링 ───
+// 판단: 전체 보드를 한 번에 갱신 (클래스 토글 방식)
+// 더블 버퍼링처럼 '이전 상태 지우기 → 새 상태 그리기'
+function render() {
+  // 1. 모든 셀 초기화
+  boardEl.querySelectorAll('.cell').forEach(cell => {
+    cell.className = 'cell';
+  });
+
+  // 2. 고정된 블록 그리기
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c]) {
+        const cell = getCell(r, c);
+        cell.classList.add('filled', `c-${board[r][c]}`);
+      }
+    }
+  }
+
+  // 3. 고스트 피스 그리기
+  const ghostY = getGhostY();
+  if (ghostY !== currentPiece.y) {
+    currentPiece.shape.forEach((row, r) => {
+      row.forEach((val, c) => {
+        if (!val) return;
+        const gr = ghostY + r, gc = currentPiece.x + c;
+        if (gr >= 0 && gr < ROWS && gc >= 0 && gc < COLS) {
+          const cell = getCell(gr, gc);
+          if (!cell.classList.contains('filled')) {
+            cell.classList.add('ghost', `c-${currentPiece.color}`);
+            cell.style.color = getComputedStyle(document.documentElement)
+              .getPropertyValue('--text');
+          }
+        }
+      });
+    });
+  }
+
+  // 4. 현재 피스 그리기
+  currentPiece.shape.forEach((row, r) => {
+    row.forEach((val, c) => {
+      if (!val) return;
+      const pr = currentPiece.y + r, pc = currentPiece.x + c;
+      if (pr >= 0 && pr < ROWS && pc >= 0 && pc < COLS) {
+        const cell = getCell(pr, pc);
+        cell.className = `cell filled c-${currentPiece.color}`;
+      }
+    });
+  });
+
+  // 5. Next 피스 미리보기
+  nextEl.querySelectorAll('.next-cell').forEach(cell => {
+    cell.className = 'next-cell';
+  });
+  const ns = nextPiece.shape;
+  const offsetR = Math.floor((4 - ns.length) / 2);
+  const offsetC = Math.floor((4 - ns[0].length) / 2);
+  ns.forEach((row, r) => {
+    row.forEach((val, c) => {
+      if (!val) return;
+      const idx = (offsetR + r) * 4 + (offsetC + c);
+      if (idx >= 0 && idx < 16) {
+        nextEl.children[idx].classList.add(`c-${nextPiece.color}`);
+      }
+    });
+  });
+}
+
+// ─── 라인 클리어 ───
+// 판단: 클리어 애니메이션을 먼저 보여준 후 실제 제거
+// 시각적 피드백이 없으면 플레이어가 클리어를 인지 못함
+function clearLines() {
+  const fullRows = [];
+  for (let r = 0; r < ROWS; r++) {
+    if (board[r].every(cell => cell !== 0)) fullRows.push(r);
+  }
+  if (fullRows.length === 0) return;
+
+  // 클리어 셀에 플래시 애니메이션 적용
+  fullRows.forEach(r => {
+    for (let c = 0; c < COLS; c++) {
+      getCell(r, c).classList.add('clearing');
+    }
+  });
+
+  setTimeout(() => {
+    // 채워진 행 제거 후 위에서 새 빈 행 추가
+    fullRows.forEach(r => board.splice(r, 1));
+    fullRows.forEach(() => board.unshift(new Array(COLS).fill(0)));
+
+    // 점수/레벨 업데이트
+    const cleared = fullRows.length;
+    const gained  = (SCORE_TABLE[cleared] || 0) * level;
+    score  += gained;
+    lines  += cleared;
+    level   = Math.floor(lines / 10) + 1;
+
+    hiScore = Math.max(hiScore, score);
+    updateUI();
+    render();
+  }, 300);  // 애니메이션 시간과 동기화
+}
+
+// ─── UI 수치 업데이트 ───
+function updateUI() {
+  scoreEl.textContent  = score;
+  levelEl.textContent  = level;
+  linesEl.textContent  = lines;
+  hiScoreEl.textContent = hiScore;
+  // 레벨 내 진행도 (10라인당 1레벨)
+  const progress = (lines % 10) * 10;
+  levelBarEl.style.width = progress + '%';
+}
+
+// ─── 피스 고정 및 다음 피스 스폰 ───
+function lockPiece() {
+  currentPiece.shape.forEach((row, r) => {
+    row.forEach((val, c) => {
+      if (!val) return;
+      const pr = currentPiece.y + r, pc = currentPiece.x + c;
+      if (pr >= 0) board[pr][pc] = currentPiece.color;
+    });
+  });
+
+  clearLines();
+
+  currentPiece = nextPiece;
+  nextPiece    = randomPiece();
+
+  // 게임 오버 감지: 새 피스가 스폰 위치에서 이미 충돌하면 종료
+  if (!isValid(currentPiece.shape, currentPiece.x, currentPiece.y)) {
+    gameOver();
+  }
+}
+
+// ─── 피스 낙하 (자동) ───
+function drop() {
+  if (isValid(currentPiece.shape, currentPiece.x, currentPiece.y + 1)) {
+    currentPiece.y++;
+  } else {
+    lockPiece();
+  }
+  render();
+}
+
+// ─── 하드 드롭 (스페이스바) ───
+// 판단: 고스트 위치로 순간이동 후 즉시 고정
+// 낙하 거리만큼 보너스 점수 추가 (전략적 플레이 유도)
+function hardDrop() {
+  const startY = currentPiece.y;
+  currentPiece.y = getGhostY();
+  score += (currentPiece.y - startY) * 2;
+  lockPiece();
+  render();
+}
+
+// ─── 키 입력 처리 ───
+// 판단: keydown 이벤트만 사용. keyup/keypress는 불필요한 복잡성 추가
+// 반복 입력은 브라우저 키 리피트(약 30ms) 활용 → 추가 로직 불필요
+document.addEventListener('keydown', e => {
+  if (!gameRunning || paused) {
+    if (e.code === 'KeyP') togglePause();
+    return;
+  }
+
+  switch (e.code) {
+    case 'ArrowLeft':
+      if (isValid(currentPiece.shape, currentPiece.x - 1, currentPiece.y))
+        currentPiece.x--;
+      break;
+    case 'ArrowRight':
+      if (isValid(currentPiece.shape, currentPiece.x + 1, currentPiece.y))
+        currentPiece.x++;
+      break;
+    case 'ArrowDown':
+      // 소프트 드롭: 낙하 가속 + 1점 보너스
+      if (isValid(currentPiece.shape, currentPiece.x, currentPiece.y + 1)) {
+        currentPiece.y++;
+        score += 1;
+      }
+      break;
+    case 'ArrowUp': {
+      // 회전: SRS(Super Rotation System) 간이 구현
+      // 판단: 벽 근처에서 회전 시 wall kick 시도 (최대 ±2칸)
+      const rotated = rotate(currentPiece.shape);
+      const kicks = [0, -1, 1, -2, 2];
+      for (const kick of kicks) {
+        if (isValid(rotated, currentPiece.x + kick, currentPiece.y)) {
+          currentPiece.shape = rotated;
+          currentPiece.x += kick;
+          break;
+        }
+      }
+      break;
+    }
+    case 'Space':
+      e.preventDefault();
+      hardDrop();
+      return;  // render는 hardDrop 내부에서 처리
+    case 'KeyP':
+      togglePause();
+      return;
+  }
+  render();
+});
+
+// ─── 게임 루프 ───
+// 판단: requestAnimationFrame + delta 타임 방식
+// → 탭 비활성화, 프레임 드롭 시에도 정확한 낙하 타이밍 보장
+// setInterval은 백그라운드에서 throttle되어 드리프트 발생
+function gameLoop(timestamp) {
+  if (!gameRunning || paused) return;
+
+  const delta = timestamp - lastTime;
+  dropTimer  += delta;
+  lastTime    = timestamp;
+
+  const speed = LEVEL_SPEED(level);
+  if (dropTimer >= speed) {
+    drop();
+    dropTimer = 0;
+  }
+
+  animId = requestAnimationFrame(gameLoop);
+}
+
+// ─── 게임 시작 ───
+function startGame() {
+  // 상태 초기화
+  board   = Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
+  score   = 0;
+  level   = 1;
+  lines   = 0;
+  hiScore = hiScore || 0;
+  paused  = false;
+  dropTimer = 0;
+
+  currentPiece = randomPiece();
+  nextPiece    = randomPiece();
+
+  overlay.classList.add('hidden');
+  gameRunning = true;
+
+  lastTime = performance.now();
+  animId = requestAnimationFrame(gameLoop);
+
+  updateUI();
+  render();
+}
+
+// ─── 게임 오버 ───
+function gameOver() {
+  gameRunning = false;
+  cancelAnimationFrame(animId);
+
+  overlayTitle.textContent = 'GAME OVER';
+  overlaySub.textContent   = `SCORE: ${score}`;
+  overlayBtn.textContent   = 'RETRY';
+  overlayBtn.onclick       = startGame;
+  overlay.classList.remove('hidden');
+}
+
+// ─── 일시정지 ───
+function togglePause() {
+  if (!gameRunning) return;
+  paused = !paused;
+  if (paused) {
+    overlayTitle.textContent = 'PAUSED';
+    overlaySub.textContent   = 'P 키로 재개';
+    overlayBtn.textContent   = 'RESUME';
+    overlayBtn.onclick       = togglePause;
+    overlay.classList.remove('hidden');
+  } else {
+    overlay.classList.add('hidden');
+    lastTime = performance.now();
+    animId = requestAnimationFrame(gameLoop);
+  }
+}
+
+// ─── 초기 DOM 구성 ───
+initBoard();
+initNextBoard();
+</script>
+</body>
+</html>
